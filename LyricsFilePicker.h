@@ -1,0 +1,10 @@
+#pragma once
+
+#include <juce_core/juce_core.h>
+#include <functional>
+
+namespace takes
+{
+enum class FilePickerResult { selected, cancelled, unavailable };
+void chooseLyricsFile (std::function<void (FilePickerResult, const juce::File&)> onSelection);
+}

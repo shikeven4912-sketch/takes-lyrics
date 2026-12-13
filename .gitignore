@@ -1,0 +1,11 @@
+.DS_Store
+/build/
+/build-*/
+/dist/
+/.cache/
+CMakeUserPresets.json
+*.app/
+*.appex/
+*.component/
+*.logicx/
+*.zip
