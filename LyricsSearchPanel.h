@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OnlineLyrics.h"
+#include "UiLanguage.h"
 
 namespace takes
 {
@@ -9,10 +10,9 @@ class LyricsSearchPanel final : public Component, private Timer
 public:
     LyricsSearchPanel()
     {
-        setTitle ("搜索歌词"_utf8);
         setVisible (false);
-        setup (title, "歌名"_utf8);
-        setup (artist, "歌手（可选）"_utf8);
+        setup (title);
+        setup (artist);
         for (auto* child : std::array<Component*, 7> { &search, &automatic, &close, &results, &use, &status, &titleLabel })
             addAndMakeVisible (*child);
         for (auto* button : { &search, &automatic, &close, &use })
@@ -22,11 +22,8 @@ public:
         }
         search.setColour (TextButton::buttonColourId, Colour (0xb088646f));
         use.setColour (TextButton::buttonColourId, Colour (0xb088646f));
-        results.setTitle ("歌曲版本"_utf8);
-        results.setTextWhenNothingSelected ("选择歌曲版本"_utf8);
         status.setColour (Label::textColourId, Colour (0xffccc2df));
         status.setMinimumHorizontalScale (0.8f);
-        titleLabel.setText ("搜索歌词"_utf8, dontSendNotification);
         titleLabel.setFont (FontOptions (20.0f, Font::bold));
         titleLabel.setColour (Label::textColourId, Colour (0xfffaf3e6));
         search.onClick = [this] { find (false); };
@@ -41,7 +38,36 @@ public:
             resetResults();
             setStatus ({});
         };
+        setLanguage (false);
         updateButtons();
+    }
+
+    void setLanguage (bool useEnglish)
+    {
+        english = useEnglish;
+        const auto heading = tr ({ "搜索歌词", "Search Lyrics" });
+        setTitle (heading);
+        titleLabel.setText (heading, dontSendNotification);
+        const auto field = [this] (TextEditor& editor, UiText label)
+        {
+            editor.setTitle (tr (label));
+            editor.setTextToShowWhenEmpty (tr (label), Colour (0xffb7acc5));
+        };
+        field (title, { "歌名", "Song title" });
+        field (artist, { "歌手（可选）", "Artist (optional)" });
+        results.setTitle (tr ({ "歌曲版本", "Song version" }));
+        results.setTextWhenNothingSelected (tr ({ "选择歌曲版本", "Choose a song version" }));
+        search.setButtonText (tr ({ "搜索", "Search" }));
+        automatic.setButtonText (tr ({ "自动匹配", "Auto Match" }));
+        close.setButtonText (tr ({ "关闭", "Close" }));
+        use.setButtonText (tr ({ "使用歌词", "Use Lyrics" }));
+
+        const auto selected = results.getSelectedId();
+        results.clear (dontSendNotification);
+        for (const auto& song : candidates)
+            addResult (song);
+        results.setSelectedId (selected, dontSendNotification);
+        refreshStatus();
     }
 
     void show (const String& suggestedTitle, bool fromTrack, const String& suffix)
@@ -51,7 +77,7 @@ public:
             title.setText (suggestedTitle, dontSendNotification);
             trackNameSuffix = suffix;
             if (fromTrack)
-                setStatus ("已从当前音轨名填入歌名。"_utf8);
+                setStatus (UiText { "已从当前音轨名填入歌名。", "Song title filled from the current track name." });
         }
         updateButtons();
         setVisible (true);
@@ -131,17 +157,36 @@ private:
         return pool;
     }
 
-    void setup (TextEditor& editor, const String& name)
+    void setup (TextEditor& editor)
     {
-        editor.setTitle (name);
-        editor.setTextToShowWhenEmpty (name, Colour (0xffb7acc5));
         editor.setFont (FontOptions (15.0f));
         editor.setIndents (10, 4);
         editor.setInputRestrictions (100);
         addAndMakeVisible (editor);
     }
 
-    void setStatus (const String& message) { status.setText (message, dontSendNotification); }
+    String tr (UiText text) const { return text.in (english); }
+
+    void refreshStatus()
+    {
+        auto message = tr (statusMessage);
+        StringArray providers;
+        for (auto provider : unavailableProviders)
+            providers.add (providerName (provider, english));
+        if (! providers.isEmpty())
+        {
+            const auto names = providers.joinIntoString (tr ({ "、", ", " }));
+            message += english ? " Unavailable: " + names + "." : " " + names + "暂不可用。"_utf8;
+        }
+        status.setText (message, dontSendNotification);
+    }
+
+    void setStatus (UiText message, std::vector<Provider> unavailable = {})
+    {
+        statusMessage = message;
+        unavailableProviders = std::move (unavailable);
+        refreshStatus();
+    }
 
     void updateButtons()
     {
@@ -191,7 +236,7 @@ private:
                     destination->found[size_t (provider)] = std::move (found);
                 }
             });
-        setStatus ("正在搜索 QQ 音乐和网易云音乐…"_utf8);
+        setStatus (UiText { "正在搜索 QQ 音乐和网易云音乐…", "Searching QQ Music and NetEase Cloud Music…" });
         updateButtons();
         startTimer (100);
     }
@@ -218,7 +263,7 @@ private:
             const ScopedLock lock (reply->lock);
             reply->downloadDone = true;
         });
-        setStatus ("正在获取歌词…"_utf8);
+        setStatus (UiText { "正在获取歌词…", "Fetching lyrics…" });
         updateButtons();
         startTimer (100);
     }
@@ -244,12 +289,12 @@ private:
                 if (onImport && onImport (song, lrc))
                     hide();
                 else
-                    setStatus ("这个版本没有可用的时间戳，请试试其他版本。"_utf8);
+                    setStatus (UiText { "这个版本没有可用的时间戳，请试试其他版本。", "This version has no usable timestamps. Try another version." });
             }
             else
             {
-                setStatus (reply->receivedEmptyLyrics ? "这个版本没有歌词，请试试其他版本。"_utf8
-                                                       : "歌词获取失败，请重试或选择其他版本。"_utf8);
+                setStatus (reply->receivedEmptyLyrics ? UiText { "这个版本没有歌词，请试试其他版本。", "This version has no lyrics. Try another version." }
+                                                       : UiText { "歌词获取失败，请重试或选择其他版本。", "Could not fetch lyrics. Try again or choose another version." });
             }
             updateButtons();
             return;
@@ -288,14 +333,25 @@ private:
         trackNameSuffix.clear();
     }
 
+    void addResult (const Song& song)
+    {
+        const auto seconds = String (song.seconds % 60).paddedLeft ('0', 2);
+        auto label = song.title + " · "_utf8 + song.artists.joinIntoString (" / ");
+        if (song.album.isNotEmpty())
+            label += " · "_utf8 + song.album;
+        if (song.seconds > 0)
+            label += " · "_utf8 + String (song.seconds / 60) + ":" + seconds;
+        results.addItem (label + " · "_utf8 + providerName (song.provider, english), results.getNumItems() + 1);
+    }
+
     void showResults (const Pending& reply)
     {
-        StringArray unavailable;
+        std::vector<Provider> unavailable;
         for (const auto provider : { Provider::qq, Provider::netease })
         {
             const auto& found = *reply.found[size_t (provider)];
             if (! found.available)
-                unavailable.add (providerName (provider));
+                unavailable.push_back (provider);
             for (const auto& song : found.songs)
                 if (std::none_of (candidates.begin(), candidates.end(), [&] (const Song& existing)
                     { return song.provider == existing.provider && song.id == existing.id; }))
@@ -313,13 +369,7 @@ private:
         std::vector<Song> exact;
         for (const auto& song : candidates)
         {
-            const auto seconds = String (song.seconds % 60).paddedLeft ('0', 2);
-            auto label = song.title + " · "_utf8 + song.artists.joinIntoString (" / ");
-            if (song.album.isNotEmpty())
-                label += " · "_utf8 + song.album;
-            if (song.seconds > 0)
-                label += " · "_utf8 + String (song.seconds / 60) + ":" + seconds;
-            results.addItem (label + " · "_utf8 + providerName (song.provider), results.getNumItems() + 1);
+            addResult (song);
             if (normalise (song.title) == titleKey && artistMatches (song, artistKey))
                 exact.push_back (song);
         }
@@ -352,17 +402,18 @@ private:
             return;
         }
 
-        String message = candidates.empty() ? "没有找到歌曲，试试修改歌名或歌手。"_utf8
-                       : shouldImport ? "请确认版本，再点「使用歌词」。"_utf8
-                                      : "已按匹配度排序。"_utf8;
-        if (! unavailable.isEmpty())
-            message += " " + unavailable.joinIntoString ("、"_utf8) + "暂不可用。"_utf8;
-        setStatus (message);
+        const auto message = candidates.empty() ? UiText { "没有找到歌曲，试试修改歌名或歌手。", "No songs found. Try changing the title or artist." }
+                       : shouldImport ? UiText { "请确认版本，再点「使用歌词」。", "Choose a version, then click Use Lyrics." }
+                                      : UiText { "已按匹配度排序。", "Results sorted by match quality." };
+        setStatus (message, std::move (unavailable));
     }
 
     TextEditor title, artist;
     Image backdrop;
-    TextButton search { "搜索"_utf8 }, automatic { "自动匹配"_utf8 }, close { "关闭"_utf8 }, use { "使用歌词"_utf8 };
+    TextButton search, automatic, close, use;
+    UiText statusMessage;
+    std::vector<Provider> unavailableProviders;
+    bool english = false;
     Label status, titleLabel;
     ComboBox results;
     std::vector<Song> candidates;

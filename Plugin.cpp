@@ -9,6 +9,7 @@
 #include "LyricTiming.h"
 #include "LyricsSearchPanel.h"
 #include "LyricsFilePicker.h"
+#include "UiLanguage.h"
 #if TAKES_LYRICS_SMPTE_DIAGNOSTICS
 #include <CoreAudio/CoreAudioTypes.h>
 #include <os/log.h>
@@ -708,10 +709,18 @@ class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, 
 public:
     explicit Editor (Processor& p) : AudioProcessorEditor (&p), processor (p)
     {
-        configure (import, "导入歌词"_utf8, "导入 LRC、SRT、QRC 或 YRC 歌词"_utf8);
-        configure (project, "项目起点"_utf8, "以 Logic 项目起点对齐"_utf8);
-        configure (pin, "从播放头对齐"_utf8, "将歌词起点设为 Logic 当前播放头的位置"_utf8);
-        configure (follow, "返回当前歌词"_utf8, "恢复随播放头滚动"_utf8);
+        for (auto* button : { &import, &project, &pin, &follow, &earlier, &later, &search, &language })
+            configure (*button);
+        updateLanguage();
+        language.onClick = [this]
+        {
+            english = ! english;
+            takes::saveLanguagePreference (english);
+            updateLanguage();
+            if (searchPanel.isVisible())
+                updateSearchBackdrop();
+            repaint();
+        };
         follow.setVisible (false);
         follow.onClick = [this]
         {
@@ -719,9 +728,6 @@ public:
             follow.setVisible (false);
             repaint();
         };
-        configure (earlier, String::fromUTF8 ("−100 ms"), String::fromUTF8 ("让歌词提前 100 毫秒"));
-        configure (later, "+100 ms", String::fromUTF8 ("让歌词延后 100 毫秒"));
-        configure (search, "搜索歌词"_utf8, "从 QQ 音乐和网易云音乐搜索歌词"_utf8);
         searchPanel.setLookAndFeel (&buttonStyle);
         addChildComponent (searchPanel);
         import.onClick = [this] { choose(); };
@@ -742,7 +748,7 @@ public:
         };
         project.onClick = [this]
         {
-            error.clear();
+            error = {};
             processor.setAlignment (false, current->backingStart, current->nudgeMs);
             repaint();
         };
@@ -750,12 +756,12 @@ public:
         {
             if (const auto at = captureTime())
             {
-                error.clear();
+                error = {};
                 processor.setAlignment (true, *at, current->nudgeMs);
             }
             else
             {
-                error = String::fromUTF8 ("未收到播放头位置。请确认此音轨正在播放，然后重试。");
+                error = { "未收到播放头位置。请确认此音轨正在播放，然后重试。", "No playhead position. Play this track and try again." };
             }
             repaint();
         };
@@ -774,6 +780,8 @@ public:
     {
         auto area = getLocalBounds().reduced (30, 20);
         auto header = area.removeFromTop (34);
+        language.setBounds (header.removeFromRight (48));
+        header.removeFromRight (6);
         import.setBounds (header.removeFromRight (107));
         header.removeFromRight (6);
         search.setBounds (header.removeFromRight (107));
@@ -785,9 +793,9 @@ public:
         auto mode = area.removeFromBottom (30);
         project.setBounds (mode.removeFromLeft (104));
         mode.removeFromLeft (5);
-        pin.setBounds (mode.removeFromLeft (104));
+        pin.setBounds (mode.removeFromLeft (english ? 133 : 104));
         mode.removeFromLeft (6);
-        follow.setBounds (mode.removeFromLeft (106));
+        follow.setBounds (mode.removeFromLeft (english ? 118 : 106));
         lyricsPanelBounds = area.reduced (0, 16);
         searchPanel.setBounds (area.reduced (0, 12).withSizeKeepingCentre (jmin (560, area.getWidth()), 220));
         if (searchPanel.isVisible())
@@ -844,20 +852,34 @@ public:
         g.fillAll();
         auto area = getLocalBounds().reduced (30, 20);
         auto header = area.removeFromTop (34);
-        header.removeFromRight (232);
+        header.removeFromRight (275);
         draw (g, "Takes Lyrics", header.removeFromLeft (128), 20, paper(), Font::bold);
-        draw (g, current->filename, header, 13, soft());
+        auto displayName = current->filename;
+        if (english)
+        {
+            for (const auto provider : { takes::Provider::qq, takes::Provider::netease })
+            {
+                const auto suffix = " · "_utf8 + takes::providerName (provider);
+                if (displayName.endsWith (suffix))
+                {
+                    displayName = displayName.dropLastCharacters (suffix.length())
+                                  + " · "_utf8 + takes::providerName (provider, true);
+                    break;
+                }
+            }
+        }
+        draw (g, displayName, header, 13, soft());
 
         auto footer = area.removeFromBottom (30);
         footer.removeFromRight (165);
         const auto nudgeText = String (current->nudgeMs > 0 ? "+" : "") + String (current->nudgeMs) + " ms";
         draw (g, nudgeText, footer.removeFromRight (78), 12, soft());
         if (current->useBackingStart && current->backingStart)
-            draw (g, String::fromUTF8 ("起点 ") + clockText (*current->backingStart), footer, 13, soft());
+            draw (g, tr ({ "起点 ", "Origin " }) + clockText (*current->backingStart), footer, 13, soft());
         area.removeFromBottom (6);
         auto mode = area.removeFromBottom (30);
         const auto clock = std::isfinite (hostTime) ? clockText (hostTime)
-                                                  : String::fromUTF8 ("等待播放");
+                                                  : tr ({ "等待播放", "Waiting for playback" });
         draw (g, clock, mode.removeFromRight (110), 13, soft());
 
         area = lyricsPanelBounds;
@@ -872,26 +894,26 @@ public:
             g.drawRoundedRectangle (area.toFloat().reduced (0.5f), 13.0f, 1.0f);
             g.setFont (FontOptions (25.0f, Font::bold));
             g.setColour (paper());
-            g.drawFittedText (String::fromUTF8 ("松手导入歌词"), area.reduced (18),
+            g.drawFittedText (tr ({ "松手导入歌词", "Drop to import lyrics" }), area.reduced (18),
                               Justification::centred, 1);
         }
         else if (current->cues.empty())
         {
             const auto title = area.withSizeKeepingCentre (area.getWidth(), 43).translated (0, -20);
-            draw (g, String::fromUTF8 ("录音提词器"), title, 32, paper(), Font::bold);
-            draw (g, "拖入 LRC、SRT、QRC 或 YRC 歌词"_utf8, title.translated (0, 42), 16, soft());
+            draw (g, tr ({ "录音提词器", "Lyrics Teleprompter" }), title, 32, paper(), Font::bold);
+            draw (g, tr ({ "拖入 LRC、SRT、QRC 或 YRC 歌词", "Drop LRC, SRT, QRC or YRC lyrics here" }), title.translated (0, 42), 16, soft());
         }
         else
         {
             lyricsView.draw (g, area, current, hostTime - current->origin());
         }
 
-        if (error.isNotEmpty() && ! fileDragActive)
+        if (*error.chinese != 0 && ! fileDragActive)
         {
             const auto banner = getLocalBounds().withTrimmedTop (62).withHeight (29).reduced (28, 0);
             g.setColour (Colour (0xff4b2927));
             g.fillRoundedRectangle (banner.toFloat(), 6);
-            draw (g, error, banner.reduced (8, 0), 14, paper());
+            draw (g, tr (error), banner.reduced (8, 0), 14, paper());
         }
     }
 
@@ -916,10 +938,30 @@ private:
         searchPanel.setBackdrop (std::move (blur));
     }
 
-    void configure (TextButton& button, const String& title, const String& help)
+    String tr (takes::UiText text) const { return text.in (english); }
+
+    void updateLanguage()
     {
-        button.setButtonText (title);
-        button.setTooltip (help);
+        const auto label = [this] (TextButton& button, takes::UiText title, takes::UiText help)
+        {
+            button.setButtonText (tr (title));
+            button.setTooltip (tr (help));
+        };
+        label (import, { "导入歌词", "Import Lyrics" }, { "导入 LRC、SRT、QRC 或 YRC 歌词", "Import LRC, SRT, QRC or YRC lyrics" });
+        label (search, { "搜索歌词", "Search Lyrics" }, { "从 QQ 音乐和网易云音乐搜索歌词", "Search QQ Music and NetEase Cloud Music" });
+        label (project, { "项目起点", "Project Start" }, { "以 Logic 项目起点对齐", "Align lyrics to the start of the Logic project" });
+        label (pin, { "从播放头对齐", "Align to Playhead" }, { "将歌词起点设为 Logic 当前播放头的位置", "Set the lyric origin to the current Logic playhead position" });
+        label (follow, { "返回当前歌词", "Follow Playhead" }, { "恢复随播放头滚动", "Resume scrolling with the playhead" });
+        label (earlier, { "−100 ms", "−100 ms" }, { "让歌词提前 100 毫秒", "Show lyrics 100 ms earlier" });
+        label (later, { "+100 ms", "+100 ms" }, { "让歌词延后 100 毫秒", "Show lyrics 100 ms later" });
+        label (language, { "EN", "中文" }, { "Switch to English", "切换到简体中文" });
+        language.setTitle (tr ({ "切换界面语言", "Change interface language" }));
+        searchPanel.setLanguage (english);
+        resized();
+    }
+
+    void configure (TextButton& button)
+    {
         button.setLookAndFeel (&buttonStyle);
         button.setColour (TextButton::buttonColourId, Colour (0x66554b70));
         button.setColour (TextButton::buttonOnColourId, Colour (0xb0906066));
@@ -942,7 +984,7 @@ private:
             return;
         pickerOpen = true;
         const auto safe = Component::SafePointer<Editor> (this);
-        takes::chooseLyricsFile ([safe] (takes::FilePickerResult result, const File& file)
+        takes::chooseLyricsFile (english, [safe] (takes::FilePickerResult result, const File& file)
         {
             if (safe == nullptr)
                 return;
@@ -951,7 +993,7 @@ private:
                 safe->load (file);
             else if (result == takes::FilePickerResult::unavailable)
             {
-                safe->error = "文件选择器未显示。可把歌词拖到面板，或点「搜索歌词」。"_utf8;
+                safe->error = { "文件选择器未显示。可把歌词拖到面板，或点「搜索歌词」。", "File picker unavailable. Drop a lyrics file or use Search Lyrics." };
                 safe->repaint();
             }
         });
@@ -1011,7 +1053,7 @@ private:
         next.nudgeMs = existing->nudgeMs;
         processor.replace (std::move (next));
         processor.updateHostDisplay (AudioProcessor::ChangeDetails().withNonParameterStateChanged (true));
-        error.clear();
+        error = {};
         timerCallback();
         return true;
     }
@@ -1020,13 +1062,13 @@ private:
     {
         MemoryBlock data;
         if (file.getSize() > fileLimit || ! file.loadFileAsData (data) || data.getSize() > fileLimit)
-            error = String::fromUTF8 ("读取失败。请选择 2 MB 以内的歌词文件。");
+            error = { "读取失败。请选择 2 MB 以内的歌词文件。", "Could not read the file. Choose a lyrics file up to 2 MB." };
         else if (applyLyrics (file.getFileName(), file.hasFileExtension ("qrc") ? takes::decodeQrcFile (data)
                               : String::createStringFromData (data.getData(), int (data.getSize())),
                              file.hasFileExtension ("srt")))
             searchPanel.hide();
         else
-            error = String::fromUTF8 ("找不到带时间戳的歌词，请检查文件格式。");
+            error = { "找不到带时间戳的歌词，请检查文件格式。", "No timed lyrics found. Check the file format." };
         repaint();
     }
 
@@ -1095,10 +1137,11 @@ private:
     double hostTime = noTime;
     LyricsView lyricsView;
     Rectangle<int> lyricsPanelBounds;
-    String error;
+    takes::UiText error;
+    bool english = takes::prefersEnglish();
     bool fileDragActive = false;
     ButtonStyle buttonStyle;
-    TextButton import, search, project, pin, follow, earlier, later;
+    TextButton import, search, project, pin, follow, earlier, later, language;
     takes::LyricsSearchPanel searchPanel;
     bool pickerOpen = false;
 #if TAKES_LYRICS_SMPTE_DIAGNOSTICS

@@ -1,5 +1,7 @@
 # Takes Lyrics
 
+简体中文 · [English](README.en.md)
+
 给 Logic Pro 用的开源 AUv3 歌词提词器。把它插到音轨或辅助总线上，歌词会跟随工程播放头滚动，适合录唱和排练。
 
 ## 安装
@@ -7,6 +9,8 @@
 1. 打开 [Releases](https://github.com/shikeven4912-sketch/takes-lyrics/releases)，下载 Apple Silicon 安装包并解压。也可以按下面的步骤从源码构建。
 2. 将 `Takes Lyrics.app` 拖到「应用程序」文件夹。
 3. 重新打开 Logic Pro，在需要的通道条的「音频效果」中选择 **Keven Studio → Takes Lyrics**。
+
+4. 插件右上角点 **EN** 切换到英文，点 **中文** 切回简体中文。重新打开插件时会记住上次选择。
 
 当前构建和验证针对 **Apple Silicon（arm64）**。发布包使用本地签名，未经 Apple 公证。若 macOS 拒绝打开预编译包，可以在本机从源码构建并签名。
 

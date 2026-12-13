@@ -6,5 +6,5 @@
 namespace takes
 {
 enum class FilePickerResult { selected, cancelled, unavailable };
-void chooseLyricsFile (std::function<void (FilePickerResult, const juce::File&)> onSelection);
+void chooseLyricsFile (bool english, std::function<void (FilePickerResult, const juce::File&)> onSelection);
 }

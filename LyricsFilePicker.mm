@@ -1,10 +1,21 @@
 #import <AppKit/AppKit.h>
 #include "LyricsFilePicker.h"
+#include "UiLanguage.h"
 #include <memory>
 
 namespace takes
 {
-void chooseLyricsFile (std::function<void (FilePickerResult, const juce::File&)> onSelection)
+bool prefersEnglish()
+{
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"TakesLyricsEnglishInterface"];
+}
+
+void saveLanguagePreference (bool english)
+{
+    [NSUserDefaults.standardUserDefaults setBool:english forKey:@"TakesLyricsEnglishInterface"];
+}
+
+void chooseLyricsFile (bool english, std::function<void (FilePickerResult, const juce::File&)> onSelection)
 {
     NSOpenPanel* panel = [NSOpenPanel openPanel];
     if (panel == nil)
@@ -12,7 +23,7 @@ void chooseLyricsFile (std::function<void (FilePickerResult, const juce::File&)>
         onSelection (FilePickerResult::unavailable, {});
         return;
     }
-    panel.title = @"导入带时间戳的歌词";
+    panel.title = english ? @"Import Timed Lyrics" : @"导入带时间戳的歌词";
     panel.canChooseFiles = YES;
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = NO;

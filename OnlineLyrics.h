@@ -18,8 +18,11 @@ inline String operator""_utf8 (const char* text, std::size_t)
 
 enum class Provider { qq, netease };
 
-inline String providerName (Provider provider)
+inline String providerName (Provider provider, bool english = false)
 {
+    if (english)
+        return provider == Provider::qq ? "QQ Music" : "NetEase Cloud Music";
+
     return provider == Provider::qq ? "QQ 音乐"_utf8 : "网易云音乐"_utf8;
 }
 
